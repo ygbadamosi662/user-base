@@ -1,0 +1,19 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+server
+user-base
+
+# Logs & local env
+storage/logs/
+.env
+tmp/
+
+# IDE
+.vscode/
+.idea/
+
+/test-api/
