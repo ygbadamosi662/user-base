@@ -9,6 +9,8 @@ import (
 
 	"user-base/internal/models"
 	"user-base/internal/services/auth"
+	"user-base/internal/storage/repositories"
+	merchantRepo "user-base/internal/storage/repositories/merchant"
 )
 
 type fakeTxManager struct{}
@@ -32,6 +34,20 @@ func newFakeMerchantStore() *fakeMerchantStore {
 		tokens:        make(map[string]*models.AuthToken),
 	}
 }
+
+func (s *fakeMerchantStore) Save(_ context.Context, dto merchantRepo.SaveMerchantDTO) (*models.Merchant, error) {
+	m := &models.Merchant{ID: dto.ID, Name: dto.Name, Email: dto.Email, Status: dto.Status}
+	s.merchants[m.ID] = m
+	return m, nil
+}
+func (s *fakeMerchantStore) FindByID(ctx context.Context, id string) (*models.Merchant, error) {
+	return s.FindMerchantByID(ctx, id)
+}
+func (s *fakeMerchantStore) FindByFilter(context.Context, merchantRepo.MerchantFilter) (*repositories.PaginationDTO[*models.Merchant], error) {
+	return &repositories.PaginationDTO[*models.Merchant]{}, nil
+}
+func (s *fakeMerchantStore) Update(context.Context, merchantRepo.SaveMerchantDTO) error { return nil }
+func (s *fakeMerchantStore) Delete(context.Context, string) error                       { return nil }
 
 func (s *fakeMerchantStore) CreateMerchant(_ context.Context, m *models.Merchant) error {
 	cp := *m

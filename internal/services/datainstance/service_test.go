@@ -10,6 +10,10 @@ import (
 	"user-base/internal/models"
 	"user-base/internal/services/datainstance"
 	"user-base/internal/services/media"
+	"user-base/internal/storage/repositories"
+	dataInstanceRepo "user-base/internal/storage/repositories/data_instance"
+	dataModelRepo "user-base/internal/storage/repositories/data_model"
+	payloadRepo "user-base/internal/storage/repositories/payload"
 )
 
 type fakeTx struct{}
@@ -34,7 +38,15 @@ func (s *memDMStore) FindByID(_ context.Context, id string) (*models.DataModel, 
 func (s *memDMStore) ListByOwner(context.Context, string, bool, int, int) ([]*models.DataModel, int, error) {
 	return nil, 0, nil
 }
-func (s *memDMStore) Update(context.Context, *models.DataModel) error                   { return nil }
+func (s *memDMStore) Save(context.Context, dataModelRepo.SaveDataModelDTO) (*models.DataModel, error) {
+	return nil, nil
+}
+func (s *memDMStore) FindByFilter(context.Context, dataModelRepo.DataModelFilter) (*repositories.PaginationDTO[*models.DataModel], error) {
+	return &repositories.PaginationDTO[*models.DataModel]{}, nil
+}
+func (s *memDMStore) Update(context.Context, dataModelRepo.SaveDataModelDTO) error { return nil }
+func (s *memDMStore) UpdateModel(context.Context, *models.DataModel) error         { return nil }
+func (s *memDMStore) Delete(context.Context, string) error                         { return nil }
 func (s *memDMStore) UpdatePayloadConfig(context.Context, string, models.PayloadConfiguration, time.Time) error {
 	return nil
 }
@@ -75,7 +87,18 @@ type memPayloadStore struct {
 	payloads map[string]*models.Payload
 }
 
-func (s *memPayloadStore) CreatePayload(context.Context, *models.Payload) error { return nil }
+func (s *memPayloadStore) Save(context.Context, payloadRepo.SavePayloadDTO) (*models.Payload, error) {
+	return nil, nil
+}
+func (s *memPayloadStore) FindByID(ctx context.Context, id string) (*models.Payload, error) {
+	return s.FindPayloadByID(ctx, id)
+}
+func (s *memPayloadStore) FindByFilter(context.Context, payloadRepo.PayloadFilter) (*repositories.PaginationDTO[*models.Payload], error) {
+	return &repositories.PaginationDTO[*models.Payload]{}, nil
+}
+func (s *memPayloadStore) Update(context.Context, payloadRepo.SavePayloadDTO) error { return nil }
+func (s *memPayloadStore) Delete(context.Context, string) error                     { return nil }
+func (s *memPayloadStore) CreatePayload(context.Context, *models.Payload) error     { return nil }
 func (s *memPayloadStore) FindPayloadByID(_ context.Context, id string) (*models.Payload, error) {
 	p, ok := s.payloads[id]
 	if !ok {
@@ -144,6 +167,19 @@ func newMemInstanceStore() *memInstanceStore {
 	}
 }
 
+func (s *memInstanceStore) Save(context.Context, dataInstanceRepo.SaveDataInstanceDTO) (*models.DataInstance, error) {
+	return nil, nil
+}
+func (s *memInstanceStore) FindByID(ctx context.Context, id string) (*models.DataInstance, error) {
+	return s.FindInstanceByID(ctx, id)
+}
+func (s *memInstanceStore) FindByFilter(context.Context, dataInstanceRepo.DataInstanceFilter) (*repositories.PaginationDTO[*models.DataInstance], error) {
+	return &repositories.PaginationDTO[*models.DataInstance]{}, nil
+}
+func (s *memInstanceStore) Update(context.Context, dataInstanceRepo.SaveDataInstanceDTO) error {
+	return nil
+}
+func (s *memInstanceStore) Delete(context.Context, string) error { return nil }
 func (s *memInstanceStore) CreateInstance(_ context.Context, inst *models.DataInstance) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

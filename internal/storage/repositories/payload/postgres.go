@@ -1,29 +1,57 @@
-package postgres
+package payload
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/google/uuid"
 
 	"user-base/internal/models"
 	"user-base/internal/storage/dbs"
+	"user-base/internal/storage/repositories"
 )
 
-// PayloadRepository implements repositories.PayloadStore in PostgreSQL.
-type PayloadRepository struct {
-	pool *pgxpool.Pool
+func (r *PayloadRepository) savePostgres(ctx context.Context, dto SavePayloadDTO) (*models.Payload, error) {
+	id := strings.TrimSpace(dto.ID)
+	if id == "" {
+		id = uuid.NewString()
+	}
+	status := dto.Status
+	if status == "" {
+		status = models.StatusActive
+	}
+	now := time.Now().UTC()
+	p := &models.Payload{
+		ID:          id,
+		DataModelID: dto.DataModelID,
+		Name:        dto.Name,
+		Description: dto.Description,
+		Status:      status,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := r.createPayloadPostgres(ctx, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
-// NewPayloadRepository creates a new PayloadRepository.
-func NewPayloadRepository(pool *pgxpool.Pool) *PayloadRepository {
-	return &PayloadRepository{pool: pool}
+func (r *PayloadRepository) findByFilterPostgres(ctx context.Context, filter PayloadFilter) (*repositories.PaginationDTO[*models.Payload], error) {
+	items, err := r.listPayloadsByDataModelPostgres(ctx, filter.DataModelID, filter.IncludeDeleted)
+	if err != nil {
+		return nil, err
+	}
+	return &repositories.PaginationDTO[*models.Payload]{
+		Items: items,
+		Meta:  repositories.PaginationMeta{Total: int64(len(items)), TotalPages: 1, Page: 1, Size: len(items)},
+	}, nil
 }
 
-func (r *PayloadRepository) CreatePayload(ctx context.Context, p *models.Payload) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) createPayloadPostgres(ctx context.Context, p *models.Payload) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("create payload querier: %w", err)
 	}
@@ -31,11 +59,11 @@ func (r *PayloadRepository) CreatePayload(ctx context.Context, p *models.Payload
 		INSERT INTO payloads (id, data_model_id, name, description, versioned, version, source_payload_id, frozen_at, status, deleted_at, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`, p.ID, p.DataModelID, p.Name, p.Description, p.Versioned, p.Version, p.SourcePayloadID, p.FrozenAt, string(p.Status), p.DeletedAt, p.CreatedAt, p.UpdatedAt)
-	return mapPGError("create payload", err)
+	return repositories.MapPGError("create payload", err)
 }
 
-func (r *PayloadRepository) FindPayloadByID(ctx context.Context, id string) (*models.Payload, error) {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) findPayloadByIDPostgres(ctx context.Context, id string) (*models.Payload, error) {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return nil, fmt.Errorf("find payload querier: %w", err)
 	}
@@ -46,17 +74,17 @@ func (r *PayloadRepository) FindPayloadByID(ctx context.Context, id string) (*mo
 		FROM payloads WHERE id = $1
 	`, id).Scan(&p.ID, &p.DataModelID, &p.Name, &p.Description, &p.Versioned, &p.Version, &p.SourcePayloadID, &p.FrozenAt, &status, &p.DeletedAt, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
-		return nil, mapPGError("find payload", err)
+		return nil, repositories.MapPGError("find payload", err)
 	}
 	p.Status = models.LifecycleStatus(status)
-	if err := r.hydratePayloadChildren(ctx, &p); err != nil {
+	if err := r.hydratePayloadChildrenPostgres(ctx, &p); err != nil {
 		return nil, err
 	}
 	return &p, nil
 }
 
-func (r *PayloadRepository) ListPayloadsByDataModel(ctx context.Context, dataModelID string, includeDeleted bool) ([]*models.Payload, error) {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) listPayloadsByDataModelPostgres(ctx context.Context, dataModelID string, includeDeleted bool) ([]*models.Payload, error) {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return nil, fmt.Errorf("list payloads querier: %w", err)
 	}
@@ -70,7 +98,7 @@ func (r *PayloadRepository) ListPayloadsByDataModel(ctx context.Context, dataMod
 
 	rows, err := q.Query(ctx, query, dataModelID)
 	if err != nil {
-		return nil, mapPGError("list payloads", err)
+		return nil, repositories.MapPGError("list payloads", err)
 	}
 	defer rows.Close()
 
@@ -88,15 +116,15 @@ func (r *PayloadRepository) ListPayloadsByDataModel(ctx context.Context, dataMod
 		return nil, fmt.Errorf("iterate payloads: %w", err)
 	}
 	for _, p := range payloads {
-		if err := r.hydratePayloadChildren(ctx, p); err != nil {
+		if err := r.hydratePayloadChildrenPostgres(ctx, p); err != nil {
 			return nil, err
 		}
 	}
 	return payloads, nil
 }
 
-func (r *PayloadRepository) hydratePayloadChildren(ctx context.Context, p *models.Payload) error {
-	fields, err := r.ListFieldsByPayload(ctx, p.ID)
+func (r *PayloadRepository) hydratePayloadChildrenPostgres(ctx context.Context, p *models.Payload) error {
+	fields, err := r.listFieldsByPayloadPostgres(ctx, p.ID)
 	if err != nil {
 		return fmt.Errorf("load fields for payload %s: %w", p.ID, err)
 	}
@@ -104,7 +132,7 @@ func (r *PayloadRepository) hydratePayloadChildren(ctx context.Context, p *model
 	for _, f := range fields {
 		p.Fields = append(p.Fields, *f)
 	}
-	mandates, err := r.ListTransitionMandatesByPayload(ctx, p.ID)
+	mandates, err := r.listTransitionMandatesByPayloadPostgres(ctx, p.ID)
 	if err != nil {
 		return fmt.Errorf("load transition mandates for payload %s: %w", p.ID, err)
 	}
@@ -115,8 +143,8 @@ func (r *PayloadRepository) hydratePayloadChildren(ctx context.Context, p *model
 	return nil
 }
 
-func (r *PayloadRepository) UpdatePayload(ctx context.Context, p *models.Payload) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) updatePayloadPostgres(ctx context.Context, p *models.Payload) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("update payload querier: %w", err)
 	}
@@ -124,7 +152,7 @@ func (r *PayloadRepository) UpdatePayload(ctx context.Context, p *models.Payload
 		UPDATE payloads SET name = $2, description = $3, updated_at = $4 WHERE id = $1
 	`, p.ID, p.Name, p.Description, p.UpdatedAt)
 	if err != nil {
-		return mapPGError("update payload", err)
+		return repositories.MapPGError("update payload", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("update payload: %w", models.ErrNotFound)
@@ -132,20 +160,8 @@ func (r *PayloadRepository) UpdatePayload(ctx context.Context, p *models.Payload
 	return nil
 }
 
-func (r *PayloadRepository) UpdatePayloadsStatusByDataModel(ctx context.Context, dataModelID string, fromStatus, toStatus models.LifecycleStatus, deletedAt *time.Time, updatedAt time.Time) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
-	if err != nil {
-		return fmt.Errorf("update payloads status querier: %w", err)
-	}
-	_, err = q.Exec(ctx, `
-		UPDATE payloads SET status = $3, deleted_at = $4, updated_at = $5
-		WHERE data_model_id = $1 AND status = $2
-	`, dataModelID, string(fromStatus), string(toStatus), deletedAt, updatedAt)
-	return mapPGError("update payloads status by data model", err)
-}
-
-func (r *PayloadRepository) VersionPayload(ctx context.Context, payloadID string, version int, frozenAt, updatedAt time.Time) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) versionPayloadPostgres(ctx context.Context, payloadID string, version int, frozenAt, updatedAt time.Time) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("version payload querier: %w", err)
 	}
@@ -154,7 +170,7 @@ func (r *PayloadRepository) VersionPayload(ctx context.Context, payloadID string
 		WHERE id = $1 AND versioned = FALSE
 	`, payloadID, version, frozenAt, updatedAt)
 	if err != nil {
-		return mapPGError("version payload", err)
+		return repositories.MapPGError("version payload", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("version payload: %w", models.ErrConflict)
@@ -162,8 +178,8 @@ func (r *PayloadRepository) VersionPayload(ctx context.Context, payloadID string
 	return nil
 }
 
-func (r *PayloadRepository) NextPayloadVersion(ctx context.Context, dataModelID string) (int, error) {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) nextPayloadVersionPostgres(ctx context.Context, dataModelID string) (int, error) {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return 0, fmt.Errorf("next payload version querier: %w", err)
 	}
@@ -171,13 +187,13 @@ func (r *PayloadRepository) NextPayloadVersion(ctx context.Context, dataModelID 
 	if err := q.QueryRow(ctx, `
 		SELECT COALESCE(MAX(version), 0) FROM payloads WHERE data_model_id = $1
 	`, dataModelID).Scan(&maxVer); err != nil {
-		return 0, mapPGError("next payload version", err)
+		return 0, repositories.MapPGError("next payload version", err)
 	}
 	return maxVer + 1, nil
 }
 
-func (r *PayloadRepository) SoftDeletePayload(ctx context.Context, payloadID string, deletedAt, updatedAt time.Time) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) softDeletePayloadPostgres(ctx context.Context, payloadID string, deletedAt, updatedAt time.Time) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("soft delete payload querier: %w", err)
 	}
@@ -186,7 +202,7 @@ func (r *PayloadRepository) SoftDeletePayload(ctx context.Context, payloadID str
 		WHERE id = $1 AND status = 'active' AND versioned = FALSE
 	`, payloadID, deletedAt, updatedAt)
 	if err != nil {
-		return mapPGError("soft delete payload", err)
+		return repositories.MapPGError("soft delete payload", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("soft delete payload: %w", models.ErrConflict)
@@ -194,8 +210,20 @@ func (r *PayloadRepository) SoftDeletePayload(ctx context.Context, payloadID str
 	return nil
 }
 
-func (r *PayloadRepository) CreateField(ctx context.Context, f *models.Field) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) updatePayloadsStatusByDataModelPostgres(ctx context.Context, dataModelID string, fromStatus, toStatus models.LifecycleStatus, deletedAt *time.Time, updatedAt time.Time) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
+	if err != nil {
+		return fmt.Errorf("update payloads status querier: %w", err)
+	}
+	_, err = q.Exec(ctx, `
+		UPDATE payloads SET status = $3, deleted_at = $4, updated_at = $5
+		WHERE data_model_id = $1 AND status = $2
+	`, dataModelID, string(fromStatus), string(toStatus), deletedAt, updatedAt)
+	return repositories.MapPGError("update payloads status by data model", err)
+}
+
+func (r *PayloadRepository) createFieldPostgres(ctx context.Context, f *models.Field) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("create field querier: %w", err)
 	}
@@ -218,11 +246,11 @@ func (r *PayloadRepository) CreateField(ctx context.Context, f *models.Field) er
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	`, f.ID, stableID, f.PayloadID, f.Name, f.Description, string(f.FieldType), f.Required, f.IsUnique,
 		f.CanBeEditedAfterCreation, defBytes, cfgBytes, f.DisplayOrder, string(f.Status), f.CreatedAt, f.UpdatedAt)
-	return mapPGError("create payload field", err)
+	return repositories.MapPGError("create payload field", err)
 }
 
-func (r *PayloadRepository) FindFieldByID(ctx context.Context, id string) (*models.Field, error) {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) findFieldByIDPostgres(ctx context.Context, id string) (*models.Field, error) {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return nil, fmt.Errorf("find field querier: %w", err)
 	}
@@ -234,8 +262,8 @@ func (r *PayloadRepository) FindFieldByID(ctx context.Context, id string) (*mode
 	return scanField(row)
 }
 
-func (r *PayloadRepository) ListFieldsByPayload(ctx context.Context, payloadID string) ([]*models.Field, error) {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) listFieldsByPayloadPostgres(ctx context.Context, payloadID string) ([]*models.Field, error) {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return nil, fmt.Errorf("list fields querier: %w", err)
 	}
@@ -247,7 +275,7 @@ func (r *PayloadRepository) ListFieldsByPayload(ctx context.Context, payloadID s
 		ORDER BY display_order ASC, created_at ASC
 	`, payloadID)
 	if err != nil {
-		return nil, mapPGError("list payload fields", err)
+		return nil, repositories.MapPGError("list payload fields", err)
 	}
 	defer rows.Close()
 
@@ -265,8 +293,8 @@ func (r *PayloadRepository) ListFieldsByPayload(ctx context.Context, payloadID s
 	return fields, nil
 }
 
-func (r *PayloadRepository) UpdateField(ctx context.Context, f *models.Field) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) updateFieldPostgres(ctx context.Context, f *models.Field) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("update field querier: %w", err)
 	}
@@ -290,7 +318,7 @@ func (r *PayloadRepository) UpdateField(ctx context.Context, f *models.Field) er
 	`, f.ID, f.Name, f.Description, string(f.FieldType), f.Required, f.IsUnique,
 		f.CanBeEditedAfterCreation, defBytes, cfgBytes, f.DisplayOrder, f.UpdatedAt)
 	if err != nil {
-		return mapPGError("update payload field", err)
+		return repositories.MapPGError("update payload field", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("update payload field: %w", models.ErrNotFound)
@@ -298,8 +326,8 @@ func (r *PayloadRepository) UpdateField(ctx context.Context, f *models.Field) er
 	return nil
 }
 
-func (r *PayloadRepository) ReorderFields(ctx context.Context, payloadID string, fieldOrder map[string]int, updatedAt time.Time) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) reorderFieldsPostgres(ctx context.Context, payloadID string, fieldOrder map[string]int, updatedAt time.Time) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("reorder fields querier: %w", err)
 	}
@@ -309,7 +337,7 @@ func (r *PayloadRepository) ReorderFields(ctx context.Context, payloadID string,
 			WHERE id = $1 AND payload_id = $2 AND status = 'active'
 		`, fieldID, payloadID, order, updatedAt)
 		if err != nil {
-			return mapPGError("reorder payload field", err)
+			return repositories.MapPGError("reorder payload field", err)
 		}
 		if tag.RowsAffected() == 0 {
 			return fmt.Errorf("reorder payload field %s: %w", fieldID, models.ErrNotFound)
@@ -318,8 +346,8 @@ func (r *PayloadRepository) ReorderFields(ctx context.Context, payloadID string,
 	return nil
 }
 
-func (r *PayloadRepository) SoftDeleteField(ctx context.Context, fieldID string, updatedAt time.Time) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) softDeleteFieldPostgres(ctx context.Context, fieldID string, updatedAt time.Time) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("soft delete field querier: %w", err)
 	}
@@ -328,7 +356,7 @@ func (r *PayloadRepository) SoftDeleteField(ctx context.Context, fieldID string,
 		WHERE id = $1 AND status = 'active'
 	`, fieldID, updatedAt)
 	if err != nil {
-		return mapPGError("soft delete payload field", err)
+		return repositories.MapPGError("soft delete payload field", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("soft delete payload field: %w", models.ErrNotFound)
@@ -349,7 +377,7 @@ func scanField(row scannableRow) (*models.Field, error) {
 		&f.CanBeEditedAfterCreation, &defBytes, &cfgBytes, &f.DisplayOrder, &status, &f.CreatedAt, &f.UpdatedAt,
 	)
 	if err != nil {
-		return nil, mapPGError("scan payload field", err)
+		return nil, repositories.MapPGError("scan payload field", err)
 	}
 	if f.StableID == "" {
 		f.StableID = f.ID
@@ -369,8 +397,8 @@ func scanField(row scannableRow) (*models.Field, error) {
 	return &f, nil
 }
 
-func (r *PayloadRepository) CreateTransitionMandate(ctx context.Context, m *models.TransitionMandate) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) createTransitionMandatePostgres(ctx context.Context, m *models.TransitionMandate) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("create transition mandate querier: %w", err)
 	}
@@ -389,11 +417,11 @@ func (r *PayloadRepository) CreateTransitionMandate(ctx context.Context, m *mode
 		INSERT INTO transition_mandates (id, payload_id, target_field_id, required, default_value, metadata, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`, m.ID, m.PayloadID, m.TargetFieldID, m.Required, defBytes, metaBytes, m.CreatedAt, m.UpdatedAt)
-	return mapPGError("create transition mandate", err)
+	return repositories.MapPGError("create transition mandate", err)
 }
 
-func (r *PayloadRepository) FindTransitionMandateByID(ctx context.Context, id string) (*models.TransitionMandate, error) {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) findTransitionMandateByIDPostgres(ctx context.Context, id string) (*models.TransitionMandate, error) {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return nil, fmt.Errorf("find transition mandate querier: %w", err)
 	}
@@ -404,8 +432,8 @@ func (r *PayloadRepository) FindTransitionMandateByID(ctx context.Context, id st
 	return scanTransitionMandate(row)
 }
 
-func (r *PayloadRepository) ListTransitionMandatesByPayload(ctx context.Context, payloadID string) ([]*models.TransitionMandate, error) {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) listTransitionMandatesByPayloadPostgres(ctx context.Context, payloadID string) ([]*models.TransitionMandate, error) {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return nil, fmt.Errorf("list transition mandates querier: %w", err)
 	}
@@ -414,7 +442,7 @@ func (r *PayloadRepository) ListTransitionMandatesByPayload(ctx context.Context,
 		FROM transition_mandates WHERE payload_id = $1 ORDER BY created_at ASC
 	`, payloadID)
 	if err != nil {
-		return nil, mapPGError("list transition mandates", err)
+		return nil, repositories.MapPGError("list transition mandates", err)
 	}
 	defer rows.Close()
 
@@ -432,8 +460,8 @@ func (r *PayloadRepository) ListTransitionMandatesByPayload(ctx context.Context,
 	return out, nil
 }
 
-func (r *PayloadRepository) UpdateTransitionMandate(ctx context.Context, m *models.TransitionMandate) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) updateTransitionMandatePostgres(ctx context.Context, m *models.TransitionMandate) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("update transition mandate querier: %w", err)
 	}
@@ -453,7 +481,7 @@ func (r *PayloadRepository) UpdateTransitionMandate(ctx context.Context, m *mode
 		WHERE id = $1
 	`, m.ID, m.Required, defBytes, metaBytes, m.UpdatedAt)
 	if err != nil {
-		return mapPGError("update transition mandate", err)
+		return repositories.MapPGError("update transition mandate", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("update transition mandate: %w", models.ErrNotFound)
@@ -461,14 +489,14 @@ func (r *PayloadRepository) UpdateTransitionMandate(ctx context.Context, m *mode
 	return nil
 }
 
-func (r *PayloadRepository) DeleteTransitionMandate(ctx context.Context, id string) error {
-	q, err := dbs.GetQuerier(ctx, r.pool)
+func (r *PayloadRepository) deleteTransitionMandatePostgres(ctx context.Context, id string) error {
+	q, err := dbs.GetExecutor(ctx, r.driver.Postgres)
 	if err != nil {
 		return fmt.Errorf("delete transition mandate querier: %w", err)
 	}
 	tag, err := q.Exec(ctx, `DELETE FROM transition_mandates WHERE id = $1`, id)
 	if err != nil {
-		return mapPGError("delete transition mandate", err)
+		return repositories.MapPGError("delete transition mandate", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("delete transition mandate: %w", models.ErrNotFound)
@@ -480,7 +508,7 @@ func scanTransitionMandate(row scannableRow) (*models.TransitionMandate, error) 
 	var m models.TransitionMandate
 	var defBytes, metaBytes []byte
 	if err := row.Scan(&m.ID, &m.PayloadID, &m.TargetFieldID, &m.Required, &defBytes, &metaBytes, &m.CreatedAt, &m.UpdatedAt); err != nil {
-		return nil, mapPGError("scan transition mandate", err)
+		return nil, repositories.MapPGError("scan transition mandate", err)
 	}
 	if len(defBytes) > 0 && string(defBytes) != "null" {
 		if err := json.Unmarshal(defBytes, &m.DefaultValue); err != nil {

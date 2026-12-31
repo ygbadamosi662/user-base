@@ -11,9 +11,11 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"user-base/internal/middleware"
 	"user-base/internal/models"
 	"user-base/internal/services/auth"
-	httpTransport "user-base/internal/transport/http"
+	"user-base/internal/storage/repositories"
+	merchantRepo "user-base/internal/storage/repositories/merchant"
 )
 
 type stubTx struct{}
@@ -27,7 +29,18 @@ type stubMerchantStore struct {
 	token    *models.AuthToken
 }
 
-func (s *stubMerchantStore) CreateMerchant(context.Context, *models.Merchant) error { return nil }
+func (s *stubMerchantStore) Save(context.Context, merchantRepo.SaveMerchantDTO) (*models.Merchant, error) {
+	return nil, nil
+}
+func (s *stubMerchantStore) FindByID(ctx context.Context, id string) (*models.Merchant, error) {
+	return s.FindMerchantByID(ctx, id)
+}
+func (s *stubMerchantStore) FindByFilter(context.Context, merchantRepo.MerchantFilter) (*repositories.PaginationDTO[*models.Merchant], error) {
+	return &repositories.PaginationDTO[*models.Merchant]{}, nil
+}
+func (s *stubMerchantStore) Update(context.Context, merchantRepo.SaveMerchantDTO) error { return nil }
+func (s *stubMerchantStore) Delete(context.Context, string) error                       { return nil }
+func (s *stubMerchantStore) CreateMerchant(context.Context, *models.Merchant) error     { return nil }
 func (s *stubMerchantStore) FindMerchantByID(_ context.Context, id string) (*models.Merchant, error) {
 	if s.merchant != nil && s.merchant.ID == id {
 		return s.merchant, nil
@@ -86,12 +99,12 @@ func TestRequireAuth_BearerAndBodyModes(t *testing.T) {
 	authSvc := auth.NewService(store, &stubTx{}, []byte("0123456789abcdef0123456789abcdef"), time.Hour)
 
 	app := fiber.New()
-	app.Post("/test", httpTransport.RequireAuth(authSvc), func(c *fiber.Ctx) error {
+	app.Post("/api/v1/test", middleware.RequireAuth(authSvc), func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"merchant_id": c.Locals("merchant_id")})
 	})
 
 	// 1. Bearer header mode
-	req1 := httptest.NewRequest(http.MethodPost, "/test", bytes.NewReader([]byte(`{}`)))
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/test", bytes.NewReader([]byte(`{}`)))
 	req1.Header.Set("Authorization", "Bearer "+rawToken)
 	resp1, err := app.Test(req1)
 	if err != nil || resp1.StatusCode != http.StatusOK {
@@ -100,7 +113,7 @@ func TestRequireAuth_BearerAndBodyModes(t *testing.T) {
 
 	// 2. JSON body access_token mode (VECS OS convention)
 	body, _ := json.Marshal(map[string]string{"access_token": rawToken})
-	req2 := httptest.NewRequest(http.MethodPost, "/test", bytes.NewReader(body))
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/test", bytes.NewReader(body))
 	req2.Header.Set("Content-Type", "application/json")
 	resp2, err := app.Test(req2)
 	if err != nil || resp2.StatusCode != http.StatusOK {
@@ -108,7 +121,7 @@ func TestRequireAuth_BearerAndBodyModes(t *testing.T) {
 	}
 
 	// 3. Missing token -> 401
-	req3 := httptest.NewRequest(http.MethodPost, "/test", bytes.NewReader([]byte(`{}`)))
+	req3 := httptest.NewRequest(http.MethodPost, "/api/v1/test", bytes.NewReader([]byte(`{}`)))
 	resp3, err := app.Test(req3)
 	if err != nil || resp3.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for missing token, got status=%d err=%v", resp3.StatusCode, err)

@@ -10,18 +10,20 @@ import (
 
 	"user-base/internal/models"
 	"user-base/internal/storage/repositories"
+	dataModelRepo "user-base/internal/storage/repositories/data_model"
+	payloadRepo "user-base/internal/storage/repositories/payload"
 )
 
 // Service manages unversioned Payloads, Fields, versioning, cloning, and TransitionMandates.
 type Service struct {
-	payloadStore repositories.PayloadStore
-	dmStore      repositories.DataModelStore
+	payloadStore payloadRepo.PayloadStore
+	dmStore      dataModelRepo.DataModelStore
 	txMgr        repositories.TxManager
 	nowFn        func() time.Time
 }
 
 // NewService creates a new payload Service.
-func NewService(payloadStore repositories.PayloadStore, dmStore repositories.DataModelStore, txMgr repositories.TxManager) *Service {
+func NewService(payloadStore payloadRepo.PayloadStore, dmStore dataModelRepo.DataModelStore, txMgr repositories.TxManager) *Service {
 	return &Service{
 		payloadStore: payloadStore,
 		dmStore:      dmStore,

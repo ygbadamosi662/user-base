@@ -11,10 +11,14 @@ import (
 	"user-base/internal/services/media"
 	"user-base/internal/services/payload"
 	"user-base/internal/storage"
-	pgrepo "user-base/internal/storage/repositories/postgres"
+	"user-base/internal/storage/repositories"
+	dataInstanceRepo "user-base/internal/storage/repositories/data_instance"
+	dataModelRepo "user-base/internal/storage/repositories/data_model"
+	merchantRepo "user-base/internal/storage/repositories/merchant"
+	payloadRepo "user-base/internal/storage/repositories/payload"
 )
 
-// Container wires all domain services and infrastructure providers.
+// Container holds singletons of all domain services.
 type Container struct {
 	Auth         *auth.Service
 	Media        media.MediaStorageProvider
@@ -23,17 +27,32 @@ type Container struct {
 	DataInstance *datainstance.Service
 }
 
-// NewContainer initializes repositories and domain services from the active storage driver and config.
+// NewContainer initializes repositories with the provided storage driver and wires domain services.
 func NewContainer(ctx context.Context, driver *storage.Driver, cfg config.Config) (*Container, error) {
-	if driver == nil || driver.Postgres == nil {
-		return nil, fmt.Errorf("postgres storage driver is not initialized")
+	if driver == nil {
+		return nil, fmt.Errorf("storage driver is required to initialize services")
 	}
 
-	txMgr := pgrepo.NewTxManager(driver.Postgres)
-	merchantRepo := pgrepo.NewMerchantRepository(driver.Postgres)
-	dmRepo := pgrepo.NewDataModelRepository(driver.Postgres)
-	payloadRepo := pgrepo.NewPayloadRepository(driver.Postgres)
-	instanceRepo := pgrepo.NewDataInstanceRepository(driver.Postgres)
+	txMgr, err := repositories.NewTxManager(driver)
+	if err != nil {
+		return nil, fmt.Errorf("initialize tx manager: %w", err)
+	}
+	merchStore, err := merchantRepo.NewMerchantRepository(driver)
+	if err != nil {
+		return nil, fmt.Errorf("initialize merchant repository: %w", err)
+	}
+	dmStore, err := dataModelRepo.NewDataModelRepository(driver)
+	if err != nil {
+		return nil, fmt.Errorf("initialize data_model repository: %w", err)
+	}
+	plStore, err := payloadRepo.NewPayloadRepository(driver)
+	if err != nil {
+		return nil, fmt.Errorf("initialize payload repository: %w", err)
+	}
+	diStore, err := dataInstanceRepo.NewDataInstanceRepository(driver)
+	if err != nil {
+		return nil, fmt.Errorf("initialize data_instance repository: %w", err)
+	}
 
 	mediaProvider, err := media.NewS3MediaProvider(ctx, media.S3Config{
 		Region:          cfg.AWSRegion,
@@ -48,10 +67,10 @@ func NewContainer(ctx context.Context, driver *storage.Driver, cfg config.Config
 	}
 
 	return &Container{
-		Auth:         auth.NewService(merchantRepo, txMgr, cfg.TOTPEncryptionKey, cfg.AuthTokenTTL),
+		Auth:         auth.NewService(merchStore, txMgr, cfg.TOTPEncryptionKey, cfg.AuthTokenTTL),
 		Media:        mediaProvider,
-		DataModel:    datamodel.NewService(dmRepo, merchantRepo, payloadRepo, instanceRepo, txMgr),
-		Payload:      payload.NewService(payloadRepo, dmRepo, txMgr),
-		DataInstance: datainstance.NewService(instanceRepo, dmRepo, payloadRepo, mediaProvider, txMgr),
+		DataModel:    datamodel.NewService(dmStore, merchStore, plStore, diStore, txMgr),
+		Payload:      payload.NewService(plStore, dmStore, txMgr),
+		DataInstance: datainstance.NewService(diStore, dmStore, plStore, mediaProvider, txMgr),
 	}, nil
 }

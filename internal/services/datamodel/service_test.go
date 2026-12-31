@@ -8,6 +8,11 @@ import (
 
 	"user-base/internal/models"
 	"user-base/internal/services/datamodel"
+	"user-base/internal/storage/repositories"
+	dataModelRepo "user-base/internal/storage/repositories/data_model"
+	merchantRepo "user-base/internal/storage/repositories/merchant"
+	payloadRepo "user-base/internal/storage/repositories/payload"
+	dataInstanceRepo "user-base/internal/storage/repositories/data_instance"
 )
 
 type fakeTx struct{}
@@ -20,7 +25,18 @@ type fakeMerchantStore struct {
 	merchants map[string]*models.Merchant
 }
 
-func (s *fakeMerchantStore) CreateMerchant(context.Context, *models.Merchant) error { return nil }
+func (s *fakeMerchantStore) Save(context.Context, merchantRepo.SaveMerchantDTO) (*models.Merchant, error) {
+	return nil, nil
+}
+func (s *fakeMerchantStore) FindByID(ctx context.Context, id string) (*models.Merchant, error) {
+	return s.FindMerchantByID(ctx, id)
+}
+func (s *fakeMerchantStore) FindByFilter(context.Context, merchantRepo.MerchantFilter) (*repositories.PaginationDTO[*models.Merchant], error) {
+	return &repositories.PaginationDTO[*models.Merchant]{}, nil
+}
+func (s *fakeMerchantStore) Update(context.Context, merchantRepo.SaveMerchantDTO) error { return nil }
+func (s *fakeMerchantStore) Delete(context.Context, string) error                       { return nil }
+func (s *fakeMerchantStore) CreateMerchant(context.Context, *models.Merchant) error     { return nil }
 func (s *fakeMerchantStore) FindMerchantByID(_ context.Context, id string) (*models.Merchant, error) {
 	m, ok := s.merchants[id]
 	if !ok {
@@ -110,7 +126,15 @@ func (s *fakeDMStore) ListByOwner(_ context.Context, ownerID string, includeDele
 	}
 	return all[offset:end], total, nil
 }
-func (s *fakeDMStore) Update(_ context.Context, dm *models.DataModel) error {
+func (s *fakeDMStore) Save(context.Context, dataModelRepo.SaveDataModelDTO) (*models.DataModel, error) {
+	return nil, nil
+}
+func (s *fakeDMStore) FindByFilter(context.Context, dataModelRepo.DataModelFilter) (*repositories.PaginationDTO[*models.DataModel], error) {
+	return &repositories.PaginationDTO[*models.DataModel]{}, nil
+}
+func (s *fakeDMStore) Update(context.Context, dataModelRepo.SaveDataModelDTO) error { return nil }
+func (s *fakeDMStore) Delete(context.Context, string) error                         { return nil }
+func (s *fakeDMStore) UpdateModel(_ context.Context, dm *models.DataModel) error {
 	cp := *dm
 	s.dms[dm.ID] = &cp
 	return nil
@@ -239,7 +263,18 @@ type fakePayloadCascade struct {
 	statuses map[string]models.LifecycleStatus
 }
 
-func (s *fakePayloadCascade) CreatePayload(context.Context, *models.Payload) error { return nil }
+func (s *fakePayloadCascade) Save(context.Context, payloadRepo.SavePayloadDTO) (*models.Payload, error) {
+	return nil, nil
+}
+func (s *fakePayloadCascade) FindByID(ctx context.Context, id string) (*models.Payload, error) {
+	return s.FindPayloadByID(ctx, id)
+}
+func (s *fakePayloadCascade) FindByFilter(context.Context, payloadRepo.PayloadFilter) (*repositories.PaginationDTO[*models.Payload], error) {
+	return &repositories.PaginationDTO[*models.Payload]{}, nil
+}
+func (s *fakePayloadCascade) Update(context.Context, payloadRepo.SavePayloadDTO) error { return nil }
+func (s *fakePayloadCascade) Delete(context.Context, string) error                     { return nil }
+func (s *fakePayloadCascade) CreatePayload(context.Context, *models.Payload) error     { return nil }
 func (s *fakePayloadCascade) FindPayloadByID(context.Context, string) (*models.Payload, error) {
 	return nil, models.ErrNotFound
 }
@@ -288,6 +323,19 @@ type fakeInstanceCascade struct {
 	statuses map[string]models.LifecycleStatus
 }
 
+func (s *fakeInstanceCascade) Save(context.Context, dataInstanceRepo.SaveDataInstanceDTO) (*models.DataInstance, error) {
+	return nil, nil
+}
+func (s *fakeInstanceCascade) FindByID(ctx context.Context, id string) (*models.DataInstance, error) {
+	return s.FindInstanceByID(ctx, id)
+}
+func (s *fakeInstanceCascade) FindByFilter(context.Context, dataInstanceRepo.DataInstanceFilter) (*repositories.PaginationDTO[*models.DataInstance], error) {
+	return &repositories.PaginationDTO[*models.DataInstance]{}, nil
+}
+func (s *fakeInstanceCascade) Update(context.Context, dataInstanceRepo.SaveDataInstanceDTO) error {
+	return nil
+}
+func (s *fakeInstanceCascade) Delete(context.Context, string) error                       { return nil }
 func (s *fakeInstanceCascade) CreateInstance(context.Context, *models.DataInstance) error { return nil }
 func (s *fakeInstanceCascade) FindInstanceByID(context.Context, string) (*models.DataInstance, error) {
 	return nil, models.ErrNotFound

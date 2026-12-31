@@ -13,6 +13,7 @@ import (
 
 	"user-base/internal/models"
 	"user-base/internal/storage/repositories"
+	merchantRepo "user-base/internal/storage/repositories/merchant"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 // Service manages merchant identities, Google Authenticator TOTP enrollment,
 // recovery codes, and API access tokens.
 type Service struct {
-	store    repositories.MerchantStore
+	store    merchantRepo.MerchantStore
 	txMgr    repositories.TxManager
 	encKey   []byte
 	tokenTTL time.Duration
@@ -32,7 +33,7 @@ type Service struct {
 }
 
 // NewService creates a new auth Service.
-func NewService(store repositories.MerchantStore, txMgr repositories.TxManager, totpEncKey []byte, tokenTTL time.Duration) *Service {
+func NewService(store merchantRepo.MerchantStore, txMgr repositories.TxManager, totpEncKey []byte, tokenTTL time.Duration) *Service {
 	if tokenTTL <= 0 {
 		tokenTTL = 720 * time.Hour
 	}

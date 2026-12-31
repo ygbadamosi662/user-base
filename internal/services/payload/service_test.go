@@ -8,6 +8,9 @@ import (
 
 	"user-base/internal/models"
 	"user-base/internal/services/payload"
+	"user-base/internal/storage/repositories"
+	dataModelRepo "user-base/internal/storage/repositories/data_model"
+	payloadRepo "user-base/internal/storage/repositories/payload"
 )
 
 type fakeTx struct{}
@@ -32,7 +35,15 @@ func (s *fakeDMStore) FindByID(_ context.Context, id string) (*models.DataModel,
 func (s *fakeDMStore) ListByOwner(context.Context, string, bool, int, int) ([]*models.DataModel, int, error) {
 	return nil, 0, nil
 }
-func (s *fakeDMStore) Update(context.Context, *models.DataModel) error { return nil }
+func (s *fakeDMStore) Save(context.Context, dataModelRepo.SaveDataModelDTO) (*models.DataModel, error) {
+	return nil, nil
+}
+func (s *fakeDMStore) FindByFilter(context.Context, dataModelRepo.DataModelFilter) (*repositories.PaginationDTO[*models.DataModel], error) {
+	return &repositories.PaginationDTO[*models.DataModel]{}, nil
+}
+func (s *fakeDMStore) Update(context.Context, dataModelRepo.SaveDataModelDTO) error { return nil }
+func (s *fakeDMStore) UpdateModel(context.Context, *models.DataModel) error         { return nil }
+func (s *fakeDMStore) Delete(context.Context, string) error                         { return nil }
 func (s *fakeDMStore) UpdatePayloadConfig(context.Context, string, models.PayloadConfiguration, time.Time) error {
 	return nil
 }
@@ -85,6 +96,17 @@ func newMemPayloadStore() *memPayloadStore {
 	}
 }
 
+func (s *memPayloadStore) Save(context.Context, payloadRepo.SavePayloadDTO) (*models.Payload, error) {
+	return nil, nil
+}
+func (s *memPayloadStore) FindByID(ctx context.Context, id string) (*models.Payload, error) {
+	return s.FindPayloadByID(ctx, id)
+}
+func (s *memPayloadStore) FindByFilter(context.Context, payloadRepo.PayloadFilter) (*repositories.PaginationDTO[*models.Payload], error) {
+	return &repositories.PaginationDTO[*models.Payload]{}, nil
+}
+func (s *memPayloadStore) Update(context.Context, payloadRepo.SavePayloadDTO) error { return nil }
+func (s *memPayloadStore) Delete(context.Context, string) error                     { return nil }
 func (s *memPayloadStore) CreatePayload(_ context.Context, p *models.Payload) error {
 	cp := *p
 	s.payloads[p.ID] = &cp

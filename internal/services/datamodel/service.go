@@ -15,6 +15,10 @@ import (
 
 	"user-base/internal/models"
 	"user-base/internal/storage/repositories"
+	dataInstanceRepo "user-base/internal/storage/repositories/data_instance"
+	dataModelRepo "user-base/internal/storage/repositories/data_model"
+	merchantRepo "user-base/internal/storage/repositories/merchant"
+	payloadRepo "user-base/internal/storage/repositories/payload"
 )
 
 const (
@@ -26,20 +30,20 @@ const (
 
 // Service manages DataModel lifecycle, ownership transfers, and two-step delete/restore ceremonies.
 type Service struct {
-	dmStore       repositories.DataModelStore
-	merchantStore repositories.MerchantStore
-	payloadStore  repositories.PayloadStore
-	instanceStore repositories.DataInstanceStore
+	dmStore       dataModelRepo.DataModelStore
+	merchantStore merchantRepo.MerchantStore
+	payloadStore  payloadRepo.PayloadStore
+	instanceStore dataInstanceRepo.DataInstanceStore
 	txMgr         repositories.TxManager
 	nowFn         func() time.Time
 }
 
 // NewService creates a new datamodel Service.
 func NewService(
-	dmStore repositories.DataModelStore,
-	merchantStore repositories.MerchantStore,
-	payloadStore repositories.PayloadStore,
-	instanceStore repositories.DataInstanceStore,
+	dmStore dataModelRepo.DataModelStore,
+	merchantStore merchantRepo.MerchantStore,
+	payloadStore payloadRepo.PayloadStore,
+	instanceStore dataInstanceRepo.DataInstanceStore,
 	txMgr repositories.TxManager,
 ) *Service {
 	return &Service{
@@ -158,7 +162,7 @@ func (s *Service) UpdateDataModel(ctx context.Context, callerID string, req Upda
 	dm.Name = name
 	dm.Description = strings.TrimSpace(req.Description)
 	dm.UpdatedAt = s.nowFn().UTC()
-	if err := s.dmStore.Update(ctx, dm); err != nil {
+	if err := s.dmStore.UpdateModel(ctx, dm); err != nil {
 		return nil, err
 	}
 	return dm, nil

@@ -16,7 +16,27 @@ type StorageDriver string
 
 const (
 	DriverPostgres StorageDriver = "postgres"
+	DriverMongo    StorageDriver = "mongo"
+	DriverMemory   StorageDriver = "memory"
 )
+
+// UnsupportedDriverError indicates an unconfigured or unsupported database backend was requested.
+type UnsupportedDriverError struct {
+	Driver    StorageDriver
+	Operation string
+}
+
+func (e *UnsupportedDriverError) Error() string {
+	return fmt.Sprintf("storage driver '%s' is unsupported or not configured for operation '%s'", e.Driver, e.Operation)
+}
+
+// NewUnsupportedDriverError builds a descriptive error for invalid storage driver routings.
+func NewUnsupportedDriverError(driver StorageDriver, operation string) error {
+	return &UnsupportedDriverError{
+		Driver:    driver,
+		Operation: operation,
+	}
+}
 
 // Driver holds the active storage backend and its initialized client.
 type Driver struct {
@@ -24,26 +44,34 @@ type Driver struct {
 	Postgres *pgxpool.Pool
 }
 
+var ActiveDriver *Driver
+
 // GetActiveStorageDriver resolves and initializes the configured storage backend.
 func GetActiveStorageDriver() (*Driver, error) {
+	if ActiveDriver != nil {
+		return ActiveDriver, nil
+	}
 	active := strings.ToLower(strings.TrimSpace(os.Getenv("STORAGE_DRIVER")))
 	if active == "" {
 		active = string(DriverPostgres)
 	}
 
-	if StorageDriver(active) != DriverPostgres {
-		return nil, fmt.Errorf("unsupported storage driver %q", active)
+	driver := &Driver{Active: StorageDriver(active)}
+	switch driver.Active {
+	case DriverPostgres:
+		pool, err := dbs.InitPostgresPool(context.Background(), dbs.NewPostgresConfigFromEnv())
+		if err != nil {
+			return nil, fmt.Errorf("initialize PostgreSQL: %w", err)
+		}
+		driver.Postgres = pool
+	case DriverMongo, DriverMemory:
+		return nil, NewUnsupportedDriverError(driver.Active, "start up")
+	default:
+		return nil, NewUnsupportedDriverError(driver.Active, "start up")
 	}
 
-	pool, err := dbs.InitPostgresPool(context.Background(), dbs.NewPostgresConfigFromEnv())
-	if err != nil {
-		return nil, fmt.Errorf("initialize PostgreSQL: %w", err)
-	}
-
-	return &Driver{
-		Active:   DriverPostgres,
-		Postgres: pool,
-	}, nil
+	ActiveDriver = driver
+	return driver, nil
 }
 
 // Close releases resources held by the active storage backend.

@@ -14,6 +14,9 @@ import (
 	"user-base/internal/models"
 	"user-base/internal/services/media"
 	"user-base/internal/storage/repositories"
+	dataInstanceRepo "user-base/internal/storage/repositories/data_instance"
+	dataModelRepo "user-base/internal/storage/repositories/data_model"
+	payloadRepo "user-base/internal/storage/repositories/payload"
 )
 
 const (
@@ -24,9 +27,9 @@ const (
 
 // Service manages DataInstance lifecycle, validation, references, and generic querying.
 type Service struct {
-	instanceStore repositories.DataInstanceStore
-	dmStore       repositories.DataModelStore
-	payloadStore  repositories.PayloadStore
+	instanceStore dataInstanceRepo.DataInstanceStore
+	dmStore       dataModelRepo.DataModelStore
+	payloadStore  payloadRepo.PayloadStore
 	mediaProvider media.MediaStorageProvider
 	txMgr         repositories.TxManager
 	nowFn         func() time.Time
@@ -34,9 +37,9 @@ type Service struct {
 
 // NewService creates a new datainstance Service.
 func NewService(
-	instanceStore repositories.DataInstanceStore,
-	dmStore repositories.DataModelStore,
-	payloadStore repositories.PayloadStore,
+	instanceStore dataInstanceRepo.DataInstanceStore,
+	dmStore dataModelRepo.DataModelStore,
+	payloadStore payloadRepo.PayloadStore,
 	mediaProvider media.MediaStorageProvider,
 	txMgr repositories.TxManager,
 ) *Service {

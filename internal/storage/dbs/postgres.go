@@ -158,6 +158,11 @@ type Querier interface {
 // TxKey is the context key used to propagate a pgx.Tx across repository calls.
 type TxKey struct{}
 
+// GetExecutor returns the active transaction from ctx if present, otherwise the pool (vec-os convention).
+func GetExecutor(ctx context.Context, pool *pgxpool.Pool) (Querier, error) {
+	return GetQuerier(ctx, pool)
+}
+
 // GetQuerier returns the active transaction from ctx if present, otherwise the pool.
 func GetQuerier(ctx context.Context, pool *pgxpool.Pool) (Querier, error) {
 	if tx, ok := ctx.Value(TxKey{}).(pgx.Tx); ok && tx != nil {
